@@ -113,6 +113,13 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: maven
+          # Restore, never save. All jobs share one cache key (it hashes only
+          # pom.xml) and the first job to finish saves it. This job stops at
+          # `package`, so it never downloads verify-phase plugins such as
+          # spotbugs-maven-plugin; when it won the race, every later build
+          # fetched them from Maven Central again and could fail on a 429
+          # (#50). Leave saving to the jobs that run `verify`.
+          cache-read-only: true
 
       - name: Package the plugin
         run: |

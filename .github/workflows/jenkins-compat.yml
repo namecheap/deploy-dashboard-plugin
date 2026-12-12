@@ -152,6 +152,8 @@ jobs:
           java-version: 21
           distribution: temurin
           cache: maven
+          # Restore, never save: see the same setting in ci.yml (#50).
+          cache-read-only: true
 
       - name: Package the plugin
         run: ./mvnw -B -ntp -DskipTests -Dspotbugs.skip package
