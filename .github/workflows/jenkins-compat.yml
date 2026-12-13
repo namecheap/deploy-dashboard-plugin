@@ -105,12 +105,18 @@ jobs:
       matrix:
         include:
           - name: Latest LTS ${{ needs.versions.outputs.lts }} + BOM ${{ needs.versions.outputs.bom }}
+            leg: lts
+            versions: ${{ needs.versions.outputs.lts }}-${{ needs.versions.outputs.bom }}
             jdk: 21
             args: -Djenkins.version=${{ needs.versions.outputs.lts }} -Djenkins.bom.version=${{ needs.versions.outputs.bom }}
           - name: Latest weekly ${{ needs.versions.outputs.weekly }}
+            leg: weekly
+            versions: ${{ needs.versions.outputs.weekly }}
             jdk: 21
             args: -Djenkins.version=${{ needs.versions.outputs.weekly }}
           - name: Declared baseline on JDK 25
+            leg: baseline
+            versions: pom
             jdk: 25
             args: ""
     steps:
@@ -121,10 +127,41 @@ jobs:
         with:
           java-version: ${{ matrix.jdk }}
           distribution: temurin
-          cache: maven
+
+      # One Maven cache per leg, not setup-java's `cache: maven`. That key
+      # hashes only pom.xml, so all three legs shared one entry and only the
+      # first leg to finish could save it. The LTS and weekly legs resolve a
+      # different core and BOM tree (slf4j-bom, spring-framework-bom, ...), so
+      # whichever legs lost the race downloaded that tree from Maven Central on
+      # every run and failed when Central answered 429 (#50). The key also
+      # carries the versions under test, so a new release gets a new entry,
+      # warm-started from the same leg's newest one.
+      - name: Restore the Maven cache for this leg
+        id: maven-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: jenkins-compat-maven-${{ matrix.leg }}-${{ hashFiles('pom.xml') }}-${{ matrix.versions }}
+          restore-keys: |
+            jenkins-compat-maven-${{ matrix.leg }}-${{ hashFiles('pom.xml') }}-
+            jenkins-compat-maven-${{ matrix.leg }}-
+            setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
 
       - name: Build and test
         run: ./mvnw -B -ntp verify ${{ matrix.args }}
+
+      # Saved even when the build or a test fails: what was downloaded is still
+      # valid, and keeping it means the next run asks Central for less.
+      - name: Save the Maven cache for this leg
+        if: always() && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
 
       - name: Upload test reports
         if: failure()
