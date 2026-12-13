@@ -135,7 +135,9 @@ jobs:
       # whichever legs lost the race downloaded that tree from Maven Central on
       # every run and failed when Central answered 429 (#50). The key also
       # carries the versions under test, so a new release gets a new entry,
-      # warm-started from the same leg's newest one.
+      # warm-started from the same leg's newest one. There is no fallback to
+      # ci.yml's setup-java cache: actions/cache restores an entry only for the
+      # same path list, and setup-java saves /home/runner/.m2/repository alone.
       - name: Restore the Maven cache for this leg
         id: maven-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -147,7 +149,6 @@ jobs:
           restore-keys: |
             jenkins-compat-maven-${{ matrix.leg }}-${{ hashFiles('pom.xml') }}-
             jenkins-compat-maven-${{ matrix.leg }}-
-            setup-java-Linux-x64-maven-${{ hashFiles('**/pom.xml') }}
 
       - name: Build and test
         run: ./mvnw -B -ntp verify ${{ matrix.args }}
